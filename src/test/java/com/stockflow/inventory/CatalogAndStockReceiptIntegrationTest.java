@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.stockflow.catalog.ProductRepository;
 import com.stockflow.movement.InventoryMovementRepository;
 import com.stockflow.movement.MovementType;
+import com.stockflow.reservation.ReservationRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -35,6 +36,9 @@ class CatalogAndStockReceiptIntegrationTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private ReservationRepository reservationRepository;
+
+    @Autowired
     private InventoryMovementRepository movementRepository;
 
     @Autowired
@@ -45,6 +49,7 @@ class CatalogAndStockReceiptIntegrationTest {
 
     @BeforeEach
     void cleanState() {
+        reservationRepository.deleteAll();
         movementRepository.deleteAll();
         inventoryRepository.deleteAll();
         productRepository.deleteAll();
