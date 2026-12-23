@@ -328,6 +328,69 @@ class ReservationIntegrationTest {
     }
 
     @Test
+    void replaysSameIdempotencyKeyWhenConcurrentRequestExhaustsExactStock() throws Exception {
+        createProduct("KB-104", "Wireless Keyboard");
+        receiveStock("WH-KOC", "KB-104", 3);
+
+        int threadCount = 6;
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+
+        try {
+            List<Future<MvcResult>> futures = new ArrayList<>();
+            for (int i = 0; i < threadCount; i++) {
+                Callable<MvcResult> task = () -> {
+                    readyLatch.countDown();
+                    startLatch.await(5, TimeUnit.SECONDS);
+                    return mockMvc.perform(post("/api/v1/reservations")
+                                    .header("Idempotency-Key", "exact-stock-retry")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("""
+                                            {"warehouseCode":"WH-KOC","items":[{"sku":"KB-104","quantity":3}]}
+                                            """))
+                            .andReturn();
+                };
+                futures.add(executor.submit(task));
+            }
+
+            assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+
+            int createdCount = 0;
+            int replayCount = 0;
+            Long canonicalId = null;
+            for (Future<MvcResult> future : futures) {
+                MvcResult result = future.get(10, TimeUnit.SECONDS);
+                int statusCode = result.getResponse().getStatus();
+                assertThat(statusCode).isIn(200, 201);
+                long id = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+                if (canonicalId == null) {
+                    canonicalId = id;
+                } else {
+                    assertThat(id).isEqualTo(canonicalId);
+                }
+                if (statusCode == 201) {
+                    createdCount++;
+                } else {
+                    replayCount++;
+                }
+            }
+
+            assertThat(createdCount).isEqualTo(1);
+            assertThat(replayCount).isEqualTo(threadCount - 1);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        mockMvc.perform(get("/api/v1/warehouses/WH-KOC/inventory/KB-104"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.onHand").value(3))
+                .andExpect(jsonPath("$.reserved").value(3))
+                .andExpect(jsonPath("$.available").value(0));
+    }
+
+    @Test
     void rejectsMalformedReservationRequestsAndMissingId() throws Exception {
         mockMvc.perform(post("/api/v1/reservations")
                         .contentType(MediaType.APPLICATION_JSON)

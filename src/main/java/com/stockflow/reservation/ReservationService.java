@@ -1,5 +1,6 @@
 package com.stockflow.reservation;
 
+import com.stockflow.common.error.BusinessConflictException;
 import com.stockflow.common.error.InvalidRequestException;
 import java.util.HashSet;
 import java.util.Optional;
@@ -39,6 +40,12 @@ public class ReservationService {
         } catch (DataIntegrityViolationException ex) {
             return transactionalService.findReplayOrThrowConflict(normalizedKey, requestHash)
                     .orElseThrow(() -> ex);
+        } catch (BusinessConflictException ex) {
+            if ("INSUFFICIENT_STOCK".equals(ex.getCode())) {
+                return transactionalService.findReplayOrThrowConflict(normalizedKey, requestHash)
+                        .orElseThrow(() -> ex);
+            }
+            throw ex;
         }
     }
 
