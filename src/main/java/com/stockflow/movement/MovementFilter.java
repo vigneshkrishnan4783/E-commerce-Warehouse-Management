@@ -8,7 +8,6 @@ public record MovementFilter(
         MovementType type,
         Instant fromInclusive,
         Instant toExclusive,
-        Long cursor,
-        int limit
+        Long cursor
 ) {
 }

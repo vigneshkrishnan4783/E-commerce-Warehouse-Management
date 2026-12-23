@@ -84,8 +84,7 @@ public class MovementQueryService {
                 type,
                 fromInstant,
                 toInstant,
-                cursor,
-                resolvedLimit
+                cursor
         );
 
         List<MovementItemResponse> rows = movementQueryRepository.findMovements(filter, resolvedLimit + 1);

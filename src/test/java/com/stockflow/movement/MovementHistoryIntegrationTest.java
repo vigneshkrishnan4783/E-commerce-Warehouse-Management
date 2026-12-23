@@ -93,6 +93,23 @@ class MovementHistoryIntegrationTest {
     }
 
     @Test
+    void returnsNullNextCursorWhenRowCountMatchesLimitExactly() throws Exception {
+        movementRepository.save(
+                new InventoryMovement(whKoc, keyboard, MovementType.RECEIVED, 10, Instant.parse("2026-01-15T09:00:00Z"))
+        );
+        movementRepository.save(
+                new InventoryMovement(whKoc, keyboard, MovementType.RECEIVED, 20, Instant.parse("2026-01-15T10:00:00Z"))
+        );
+
+        mockMvc.perform(get("/api/v1/movements")
+                        .param("warehouseCode", "WH-KOC")
+                        .param("limit", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items", hasSize(2)))
+                .andExpect(jsonPath("$.nextCursor").value(nullValue()));
+    }
+
+    @Test
     void filtersBySkuTypeAndHalfOpenOffsetTimeRange() throws Exception {
         movementRepository.save(
                 new InventoryMovement(whKoc, keyboard, MovementType.RECEIVED, 10, Instant.parse("2026-01-15T09:59:59Z"))
