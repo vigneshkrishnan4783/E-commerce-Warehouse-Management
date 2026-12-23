@@ -9,6 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.stockflow.catalog.ProductRepository;
 import com.stockflow.movement.InventoryMovementRepository;
 import com.stockflow.movement.MovementType;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -173,5 +181,56 @@ class CatalogAndStockReceiptIntegrationTest {
 
         assertThat(inventoryRepository.count()).isZero();
         assertThat(movementRepository.count()).isZero();
+    }
+
+    @Test
+    void handlesConcurrentFirstTimeReceiptsForSameWarehouseAndSku() throws Exception {
+        mockMvc.perform(post("/api/v1/products")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sku":"KB-RACE","name":"Concurrent Keyboard","active":true}
+                                """))
+                .andExpect(status().isCreated());
+
+        int threadCount = 6;
+        CountDownLatch readyLatch = new CountDownLatch(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (int i = 0; i < threadCount; i++) {
+                Callable<Integer> task = () -> {
+                    readyLatch.countDown();
+                    startLatch.await(5, TimeUnit.SECONDS);
+                    return mockMvc.perform(post("/api/v1/stock-receipts")
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("""
+                                            {"warehouseCode":"WH-KOC","sku":"KB-RACE","quantity":5}
+                                            """))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus();
+                };
+                futures.add(executor.submit(task));
+            }
+
+            assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
+            startLatch.countDown();
+
+            for (Future<Integer> future : futures) {
+                assertThat(future.get(10, TimeUnit.SECONDS)).isEqualTo(201);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+
+        mockMvc.perform(get("/api/v1/warehouses/WH-KOC/inventory/KB-RACE"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.onHand").value(30))
+                .andExpect(jsonPath("$.reserved").value(0))
+                .andExpect(jsonPath("$.available").value(30));
+
+        assertThat(movementRepository.findByWarehouseCodeAndProductSkuOrderByIdDesc("WH-KOC", "KB-RACE")).hasSize(6);
     }
 }
