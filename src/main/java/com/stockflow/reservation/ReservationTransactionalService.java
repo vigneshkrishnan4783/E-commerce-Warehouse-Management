@@ -125,6 +125,86 @@ public class ReservationTransactionalService {
         return ReservationResponse.from(reservation);
     }
 
+    @Transactional
+    public ReservationResponse fulfill(Long id) {
+        Reservation reservation = reservationRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "Unknown reservation ID: " + id));
+
+        if (reservation.getStatus() == ReservationStatus.FULFILLED) {
+            return ReservationResponse.from(reservation);
+        }
+        if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            throw new BusinessConflictException(
+                    "INVALID_STATE_TRANSITION",
+                    "Cannot fulfill a cancelled reservation"
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        List<ReservationItem> sortedItems = reservation.getItems()
+                .stream()
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .toList();
+
+        for (ReservationItem item : sortedItems) {
+            Inventory inventory = inventoryRepository
+                    .findByWarehouseIdAndProductIdForUpdate(reservation.getWarehouse().getId(), item.getProduct().getId())
+                    .orElseThrow(() -> new IllegalStateException("Inventory record missing for pending reservation"));
+            inventory.fulfill(item.getQuantity(), now);
+            inventoryRepository.save(inventory);
+            movementRepository.save(new InventoryMovement(
+                    reservation.getWarehouse(),
+                    item.getProduct(),
+                    MovementType.SHIPPED,
+                    item.getQuantity(),
+                    now
+            ));
+        }
+
+        reservation.markFulfilled(now);
+        return ReservationResponse.from(reservation);
+    }
+
+    @Transactional
+    public ReservationResponse cancel(Long id) {
+        Reservation reservation = reservationRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "Unknown reservation ID: " + id));
+
+        if (reservation.getStatus() == ReservationStatus.CANCELLED) {
+            return ReservationResponse.from(reservation);
+        }
+        if (reservation.getStatus() == ReservationStatus.FULFILLED) {
+            throw new BusinessConflictException(
+                    "INVALID_STATE_TRANSITION",
+                    "Cannot cancel a fulfilled reservation"
+            );
+        }
+
+        Instant now = Instant.now(clock);
+        List<ReservationItem> sortedItems = reservation.getItems()
+                .stream()
+                .sorted(Comparator.comparing(item -> item.getProduct().getId()))
+                .toList();
+
+        for (ReservationItem item : sortedItems) {
+            Inventory inventory = inventoryRepository
+                    .findByWarehouseIdAndProductIdForUpdate(reservation.getWarehouse().getId(), item.getProduct().getId())
+                    .orElseThrow(() -> new IllegalStateException("Inventory record missing for pending reservation"));
+            inventory.release(item.getQuantity(), now);
+            inventoryRepository.save(inventory);
+            movementRepository.save(new InventoryMovement(
+                    reservation.getWarehouse(),
+                    item.getProduct(),
+                    MovementType.RELEASED,
+                    item.getQuantity(),
+                    now
+            ));
+        }
+
+        reservation.markCancelled(now);
+        return ReservationResponse.from(reservation);
+    }
+
     private ReservationCreationResult resolveExisting(Reservation existing, String requestHash) {
         if (!existing.getRequestHash().equals(requestHash)) {
             throw new BusinessConflictException(

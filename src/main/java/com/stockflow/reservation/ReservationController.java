@@ -35,4 +35,14 @@ public class ReservationController {
     public ReservationResponse getReservation(@PathVariable Long id) {
         return reservationService.getReservation(id);
     }
+
+    @PostMapping("/{id}/fulfill")
+    public ReservationResponse fulfillReservation(@PathVariable Long id) {
+        return reservationService.fulfillReservation(id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    public ReservationResponse cancelReservation(@PathVariable Long id) {
+        return reservationService.cancelReservation(id);
+    }
 }

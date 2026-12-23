@@ -53,6 +53,14 @@ public class ReservationService {
         return transactionalService.getById(id);
     }
 
+    public ReservationResponse fulfillReservation(Long id) {
+        return transactionalService.fulfill(id);
+    }
+
+    public ReservationResponse cancelReservation(Long id) {
+        return transactionalService.cancel(id);
+    }
+
     private String validateIdempotencyKey(String idempotencyKey) {
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             throw new InvalidRequestException("INVALID_IDEMPOTENCY_KEY", "Idempotency-Key header must not be blank");
